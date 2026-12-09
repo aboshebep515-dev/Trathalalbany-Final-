@@ -1,4 +1,4 @@
-name: Build Albani App
+name: Build Albani APK
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  inspect-and-build:
+  build-apk:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -17,8 +17,50 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Run combine_parts.py and list files
+      - name: Combine source parts
+        run: python combine_parts.py
+
+      - name: Extract combined archive if needed
         run: |
-          ls -la
-          python combine_parts.py || true
-          ls -la
+          python - << 'EOF'
+          import glob, os, zipfile
+
+          for z in glob.glob("*.zip"):
+              if z not in ("albani-source-part-1.zip", "albani-source-part-2.zip"):
+                  with zipfile.ZipFile(z, "r") as zip_ref:
+                      zip_ref.extractall("merged_project")
+                  print("Extracted:", z)
+          EOF
+
+      - name: Set up Java & Android SDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Build Android APK
+        run: |
+          PROJECT_DIR="."
+          if [ -f "merged_project/gradlew" ]; then
+            PROJECT_DIR="merged_project"
+          elif find . -maxdepth 3 -name "gradlew" | head -n 1 | grep -q .; then
+            PROJECT_DIR="$(dirname "$(find . -maxdepth 3 -name "gradlew" | head -n 1)")"
+          fi
+
+          if [ -f "$PROJECT_DIR/gradlew" ]; then
+            cd "$PROJECT_DIR"
+            chmod +x gradlew
+            ./gradlew assembleDebug
+          else
+            echo "No Android Gradle project (gradlew) found after combining parts."
+            exit 1
+          fi
+
+      - name: Upload APK artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Albani-App-APK
+          path: "**/*.apk"
+          if-no-files-found: error
+
