@@ -20,7 +20,7 @@ jobs:
       - name: Combine source parts
         run: python combine_parts.py
 
-      - name: Prepare web files safely
+      - name: Extract and place web files
         run: |
           mkdir -p merged_project
           for z in *.zip; do
@@ -31,13 +31,20 @@ jobs:
             esac
           done
 
-          ASSETS_DIR=$(find . -path "*/src/main/assets" -type d 2>/dev/null | head -n 1)
-          INDEX_FILE=$(find . -name "index.html" -not -path "*/assets/*" 2>/dev/null | head -n 1)
+          echo "=== Searching for index.html ==="
+          find . -maxdepth 6 -name "index.html" 2>/dev/null || true
 
-          if [ -n "$ASSETS_DIR" ] && [ -n "$INDEX_FILE" ]; then
+          echo "=== Searching for assets folders ==="
+          find . -maxdepth 7 -path "*/assets" -type d 2>/dev/null || true
+
+          INDEX_FILE=$(find . -maxdepth 6 -name "index.html" -not -path "*/assets/*" 2>/dev/null | head -n 1)
+          if [ -n "$INDEX_FILE" ]; then
             WEB_DIR=$(dirname "$INDEX_FILE")
-            mkdir -p "$ASSETS_DIR/public"
-            cp -r "$WEB_DIR"/. "$ASSETS_DIR/public/" 2>/dev/null || true
+            for a in $(find . -maxdepth 7 -path "*/assets" -type d 2>/dev/null); do
+              mkdir -p "$a/public"
+              cp -r "$WEB_DIR"/. "$a/" 2>/dev/null || true
+              cp -r "$WEB_DIR"/. "$a/public/" 2>/dev/null || true
+            done
           fi
 
       - name: Set up Java & Android SDK
@@ -48,7 +55,7 @@ jobs:
 
       - name: Build Android APK
         run: |
-          GRADLEW_PATH=$(find . -maxdepth 4 -name "gradlew" 2>/dev/null | head -n 1)
+          GRADLEW_PATH=$(find . -maxdepth 5 -name "gradlew" 2>/dev/null | head -n 1)
           if [ -n "$GRADLEW_PATH" ]; then
             PROJECT_DIR=$(dirname "$GRADLEW_PATH")
             cd "$PROJECT_DIR"
