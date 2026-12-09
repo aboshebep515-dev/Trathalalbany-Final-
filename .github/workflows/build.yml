@@ -20,16 +20,42 @@ jobs:
       - name: Combine source parts
         run: python combine_parts.py
 
-      - name: Extract combined archive if needed
+      - name: Prepare Android assets from combined files
         run: |
           python - << 'EOF'
-          import glob, os, zipfile
+          import glob, os, shutil, zipfile
+
+          os.makedirs("merged_project", exist_ok=True)
 
           for z in glob.glob("*.zip"):
               if z not in ("albani-source-part-1.zip", "albani-source-part-2.zip"):
                   with zipfile.ZipFile(z, "r") as zip_ref:
                       zip_ref.extractall("merged_project")
-                  print("Extracted:", z)
+                  print("Extracted zip:", z)
+
+          # البحث عن مجلد assets الخاص بمشروع أندرويد
+          assets_dirs = []
+          for root, dirs, files in os.walk("."):
+              if root.endswith(os.path.join("src", "main", "assets")):
+                  assets_dirs.append(root)
+
+          # البحث عن index.html أو أي ملفات ويب ونسخها إلى assets/public
+          index_candidates = []
+          for root, dirs, files in os.walk("."):
+              if "assets" in root.split(os.sep):
+                  continue
+              if "index.html" in files:
+                  index_candidates.append(root)
+
+          print("Found index.html folders:", index_candidates)
+          print("Found Android assets folders:", assets_dirs)
+
+          for web_dir in index_candidates:
+              for a_dir in assets_dirs:
+                  target_public = os.path.join(a_dir, "public")
+                  os.makedirs(target_public, exist_ok=True)
+                  shutil.copytree(web_dir, target_public, dirs_exist_ok=True)
+                  print("Copied", web_dir, "->", target_public)
           EOF
 
       - name: Set up Java & Android SDK
@@ -43,8 +69,8 @@ jobs:
           PROJECT_DIR="."
           if [ -f "merged_project/gradlew" ]; then
             PROJECT_DIR="merged_project"
-          elif find . -maxdepth 3 -name "gradlew" | head -n 1 | grep -q .; then
-            PROJECT_DIR="$(dirname "$(find . -maxdepth 3 -name "gradlew" | head -n 1)")"
+          elif find . -maxdepth 4 -name "gradlew" | head -n 1 | grep -q .; then
+            PROJECT_DIR="$(dirname "$(find . -maxdepth 4 -name "gradlew" | head -n 1)")"
           fi
 
           if [ -f "$PROJECT_DIR/gradlew" ]; then
@@ -52,7 +78,7 @@ jobs:
             chmod +x gradlew
             ./gradlew assembleDebug
           else
-            echo "No Android Gradle project (gradlew) found after combining parts."
+            echo "No Android Gradle project (gradlew) found."
             exit 1
           fi
 
@@ -63,4 +89,3 @@ jobs:
           name: Albani-App-APK
           path: "**/*.apk"
           if-no-files-found: error
-
