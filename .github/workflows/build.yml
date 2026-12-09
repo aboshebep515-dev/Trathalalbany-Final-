@@ -20,43 +20,25 @@ jobs:
       - name: Combine source parts
         run: python combine_parts.py
 
-      - name: Prepare Android assets from combined files
+      - name: Prepare web files safely
         run: |
-          python - << 'EOF'
-          import glob, os, shutil, zipfile
+          mkdir -p merged_project
+          for z in *.zip; do
+            [ -e "$z" ] || continue
+            case "$z" in
+              albani-source-part-1.zip|albani-source-part-2.zip) ;;
+              *) unzip -q -o "$z" -d merged_project || true ;;
+            esac
+          done
 
-          os.makedirs("merged_project", exist_ok=True)
+          ASSETS_DIR=$(find . -path "*/src/main/assets" -type d 2>/dev/null | head -n 1)
+          INDEX_FILE=$(find . -name "index.html" -not -path "*/assets/*" 2>/dev/null | head -n 1)
 
-          for z in glob.glob("*.zip"):
-              if z not in ("albani-source-part-1.zip", "albani-source-part-2.zip"):
-                  with zipfile.ZipFile(z, "r") as zip_ref:
-                      zip_ref.extractall("merged_project")
-                  print("Extracted zip:", z)
-
-          # البحث عن مجلد assets الخاص بمشروع أندرويد
-          assets_dirs = []
-          for root, dirs, files in os.walk("."):
-              if root.endswith(os.path.join("src", "main", "assets")):
-                  assets_dirs.append(root)
-
-          # البحث عن index.html أو أي ملفات ويب ونسخها إلى assets/public
-          index_candidates = []
-          for root, dirs, files in os.walk("."):
-              if "assets" in root.split(os.sep):
-                  continue
-              if "index.html" in files:
-                  index_candidates.append(root)
-
-          print("Found index.html folders:", index_candidates)
-          print("Found Android assets folders:", assets_dirs)
-
-          for web_dir in index_candidates:
-              for a_dir in assets_dirs:
-                  target_public = os.path.join(a_dir, "public")
-                  os.makedirs(target_public, exist_ok=True)
-                  shutil.copytree(web_dir, target_public, dirs_exist_ok=True)
-                  print("Copied", web_dir, "->", target_public)
-          EOF
+          if [ -n "$ASSETS_DIR" ] && [ -n "$INDEX_FILE" ]; then
+            WEB_DIR=$(dirname "$INDEX_FILE")
+            mkdir -p "$ASSETS_DIR/public"
+            cp -r "$WEB_DIR"/. "$ASSETS_DIR/public/" 2>/dev/null || true
+          fi
 
       - name: Set up Java & Android SDK
         uses: actions/setup-java@v4
@@ -66,19 +48,14 @@ jobs:
 
       - name: Build Android APK
         run: |
-          PROJECT_DIR="."
-          if [ -f "merged_project/gradlew" ]; then
-            PROJECT_DIR="merged_project"
-          elif find . -maxdepth 4 -name "gradlew" | head -n 1 | grep -q .; then
-            PROJECT_DIR="$(dirname "$(find . -maxdepth 4 -name "gradlew" | head -n 1)")"
-          fi
-
-          if [ -f "$PROJECT_DIR/gradlew" ]; then
+          GRADLEW_PATH=$(find . -maxdepth 4 -name "gradlew" 2>/dev/null | head -n 1)
+          if [ -n "$GRADLEW_PATH" ]; then
+            PROJECT_DIR=$(dirname "$GRADLEW_PATH")
             cd "$PROJECT_DIR"
             chmod +x gradlew
             ./gradlew assembleDebug
           else
-            echo "No Android Gradle project (gradlew) found."
+            echo "gradlew not found"
             exit 1
           fi
 
